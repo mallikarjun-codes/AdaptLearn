@@ -1135,6 +1135,92 @@ input, select, textarea {
   to { transform: rotate(360deg); }
 }
 
+/* Learning Path Entrance & Presentation Animations */
+@keyframes lpSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lpNodePop {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lpDrawLine {
+  from {
+    stroke-dashoffset: 380;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes lpPulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(23, 140, 142, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(23, 140, 142, 0);
+  }
+}
+
+@keyframes lpDrawerReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.lp-banner-anim {
+  opacity: 0;
+  animation: lpSlideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.lp-module-anim {
+  opacity: 0;
+  animation: lpSlideUp 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.lp-node-anim {
+  opacity: 0;
+  animation: lpNodePop 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.lp-node-active {
+  opacity: 0;
+  animation: lpNodePop 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards, lpPulseGlow 2.2s ease-in-out 0.6s infinite;
+}
+
+.lp-svg-draw {
+  stroke-dasharray: 380;
+  stroke-dashoffset: 380;
+  animation: lpDrawLine 0.9s ease-out 0.15s forwards;
+}
+
+.lp-drawer-anim {
+  animation: lpDrawerReveal 0.24s ease-out forwards;
+}
+
 /* Responsive Rules */
 @media (max-width: 1100px) {
   .bottom-dashboard-panel {

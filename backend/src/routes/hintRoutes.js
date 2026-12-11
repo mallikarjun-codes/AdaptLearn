@@ -10,6 +10,7 @@ const Problem = require('../models/Problem');
 const User = require('../models/User');
 const { getSocraticHint } = require('../services/socraticHintService');
 const { extractAST } = require('../services/astService');
+const { getNextStepGuidance } = require('../services/nextStepService');
 
 // @route   POST /api/hints
 // @desc    Request Socratic scaffolding hint (Tier 1: Concept, Tier 2: Edge Case, Tier 3: Pseudocode)
@@ -70,14 +71,70 @@ router.post('/chat', protect, async (req, res) => {
     const user = await User.findById(req.user.id);
     const axios = require('axios');
 
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (apiKey && apiKey !== 'your_gemini_api_key_here') {
+    // ── 1. Groq API ─────────────────────────────────────────────
+    const groqKey = process.env.GROQ_API_KEY;
+    if (groqKey && groqKey.trim() !== '' && groqKey !== 'your_groq_api_key_here') {
+      const candidateModels = [
+        'openai/gpt-oss-120b',
+        'qwen/qwen3.8-27b',
+        'openai/gpt-oss-20b',
+        'llama-3.1-8b-instant'
+      ];
+
+      for (const modelName of candidateModels) {
+        try {
+          const groqRes = await axios.post(
+            'https://api.groq.com/openai/v1/chat/completions',
+            {
+              model: modelName,
+              messages: [
+                {
+                  role: 'system',
+                  content: `You are the AdaptLearn Socratic AI Tutor assisting student ${user.name || 'Learner'}.
+Respond supportively, accurately, and naturally to their questions about programming, data structures, algorithms, or computer science.
+Keep answers concise, clear, and pedagogical (under 150 words). If they ask for direct solutions to algorithm challenges, guide them with Socratic conceptual nudges and pseudocode rather than copy-paste code.`
+                },
+                {
+                  role: 'user',
+                  content: message
+                }
+              ],
+              temperature: 0.6,
+              max_tokens: 600
+            },
+            {
+              headers: {
+                'Authorization': `Bearer ${groqKey.trim()}`,
+                'Content-Type': 'application/json'
+              },
+              timeout: 10000
+            }
+          );
+
+          const reply = groqRes.data?.choices?.[0]?.message?.content;
+          if (reply && reply.trim()) {
+            return res.status(200).json({ success: true, data: { reply: reply.trim() } });
+          }
+        } catch (groqErr) {
+          // If model not found, loop to next candidate model
+          if (groqErr.response?.data?.error?.code === 'model_not_found') {
+            continue;
+          }
+          console.error('Groq Chat API Error:', groqErr.response?.data || groqErr.message);
+          break;
+        }
+      }
+    }
+
+    // ── 2. Gemini API Fallback ──────────────────────────────────
+    const geminiKey = process.env.GEMINI_API_KEY;
+    if (geminiKey && geminiKey !== 'your_gemini_api_key_here') {
       try {
         const prompt = `You are the AdaptLearn Socratic AI Tutor assisting student ${user.name || 'Learner'}.
 The student asks: "${message}".
 Give a supportive, concise (under 120 words), pedagogical explanation of the algorithm or concept without writing complete problem answers. Encourage them toward mastery.`;
 
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`;
         const geminiRes = await axios.post(url, {
           contents: [{ parts: [{ text: prompt }] }]
         }, { timeout: 8000 });
@@ -87,11 +144,11 @@ Give a supportive, concise (under 120 words), pedagogical explanation of the alg
           return res.status(200).json({ success: true, data: { reply: reply.trim() } });
         }
       } catch (err) {
-        console.warn('Chat Gemini API call failed, falling back:', err.message);
+        console.warn('Chat Gemini API call failed:', err.message);
       }
     }
 
-    // Heuristic Socratic fallback
+    // ── 3. Rule-based Fallback ──────────────────────────────────
     let reply = `That is a great conceptual question! In algorithmic problem solving, always start by identifying the bottleneck (e.g. searching time in O(n) vs O(1)). What invariants does your problem maintain?`;
     const q = (message || '').toLowerCase();
     if (q.includes('two sum')) {
@@ -105,6 +162,34 @@ Give a supportive, concise (under 120 words), pedagogical explanation of the alg
     }
 
     res.status(200).json({ success: true, data: { reply } });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// @route   POST /api/hints/next-step
+// @desc    Context-aware immediate next-line coding micro-coach
+// @access  Private
+router.post('/next-step', protect, async (req, res) => {
+  try {
+    const { problem_id, code = '', language = 'python', cursor_line = null, previous_steps = [] } = req.body;
+
+    const problem = await Problem.findById(problem_id);
+    if (!problem) {
+      return res.status(404).json({ success: false, error: 'Problem not found' });
+    }
+
+    const user = await User.findById(req.user.id);
+    const guidance = await getNextStepGuidance({
+      problem,
+      code,
+      language,
+      cursorLine: cursor_line,
+      previousSteps: Array.isArray(previous_steps) ? previous_steps : [],
+      studentName: user?.name || 'Learner'
+    });
+
+    res.status(200).json({ success: true, data: guidance });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

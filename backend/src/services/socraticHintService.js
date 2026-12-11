@@ -88,11 +88,7 @@ exports.getSocraticHint = async ({
   hintLevel = 1,
   studentName = 'Learner'
 }) => {
-  const apiKey = process.env.GEMINI_API_KEY;
-
-  if (apiKey && apiKey !== 'your_gemini_api_key_here') {
-    try {
-      const promptContext = `
+  const promptContext = `
 Student Name: ${studentName}
 Problem: "${problem.title}" (${problem.difficulty})
 Concept Tags: ${problem.concept_tags?.join(', ')}
@@ -117,6 +113,44 @@ Requested Hint Tier: Level ${hintLevel} (${HINT_TIER_NAMES[hintLevel] || 'CONCEP
 Please provide a supportive, pedagogical Socratic response fitting Level ${hintLevel}. Remember: DO NOT give working solution code.
 `;
 
+  // ── 1. Groq API (openai/gpt-oss-120b) ────────────────────────
+  const groqKey = process.env.GROQ_API_KEY;
+  if (groqKey && groqKey.trim() !== '' && groqKey !== 'your_groq_api_key_here') {
+    try {
+      const groqRes = await axios.post(
+        'https://api.groq.com/openai/v1/chat/completions',
+        {
+          model: 'openai/gpt-oss-120b',
+          messages: [
+            { role: 'system', content: SYSTEM_INSTRUCTION },
+            { role: 'user', content: promptContext }
+          ],
+          temperature: 0.5,
+          max_tokens: 500
+        },
+        {
+          headers: {
+            'Authorization': `Bearer ${groqKey.trim()}`,
+            'Content-Type': 'application/json'
+          },
+          timeout: 10000
+        }
+      );
+
+      const reply = groqRes.data?.choices?.[0]?.message?.content;
+      if (reply && reply.trim()) {
+        const header = hintLevel === 1 ? '💡 Level 1 (Conceptual Nudge):\n' : (hintLevel === 2 ? '⚠️ Level 2 (Edge Case Diagnostic):\n' : '📝 Level 3 (Pseudocode Scaffold):\n');
+        return `${header}${reply.trim()}`;
+      }
+    } catch (groqErr) {
+      console.warn('Groq hint error:', groqErr.response?.data || groqErr.message);
+    }
+  }
+
+  // ── 2. Gemini API ───────────────────────────────────────────
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (apiKey && apiKey !== 'your_gemini_api_key_here') {
+    try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
       const payload = {
         contents: [
@@ -131,7 +165,8 @@ Please provide a supportive, pedagogical Socratic response fitting Level ${hintL
       const response = await axios.post(url, payload, { timeout: 8000 });
       const candidates = response.data?.candidates;
       if (candidates && candidates.length > 0 && candidates[0].content?.parts?.length > 0) {
-        return candidates[0].content.parts[0].text.trim();
+        const header = hintLevel === 1 ? '💡 Level 1 (Conceptual Nudge):\n' : (hintLevel === 2 ? '⚠️ Level 2 (Edge Case Diagnostic):\n' : '📝 Level 3 (Pseudocode Scaffold):\n');
+        return `${header}${candidates[0].content.parts[0].text.trim()}`;
       }
     } catch (err) {
       console.warn('Gemini API call failed, falling back to rule-based tutor:', err.message);

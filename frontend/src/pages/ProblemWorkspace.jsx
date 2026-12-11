@@ -19,7 +19,12 @@ import {
   TrendingUp,
   Cpu,
   RotateCcw,
-  FileCode
+  FileCode,
+  Bookmark,
+  Save,
+  Check,
+  Compass,
+  X
 } from 'lucide-react';
 
 const ProblemWorkspace = () => {
@@ -35,13 +40,25 @@ const ProblemWorkspace = () => {
   const [remediation, setRemediation] = useState(null);
   const [complexityInfo, setComplexityInfo] = useState(null);
   const [qualityInfo, setQualityInfo] = useState(null);
+  const [isBookmarked, setIsBookmarked] = useState(false);
+  const [savedDrafts, setSavedDrafts] = useState({});
+  const [savingCode, setSavingCode] = useState(false);
+  const [saveStatus, setSaveStatus] = useState('idle'); // 'idle' | 'saved' | 'error'
 
   // Socratic Hint System State
   const [hintTier, setHintTier] = useState(0); // 0 = None, 1 = Concept, 2 = Edge case, 3 = Pseudocode
   const [hintContent, setHintContent] = useState('');
   const [hintLoading, setHintLoading] = useState(false);
 
+  // Live Next-Step Micro-Coach State
+  const [stepOpen, setStepOpen] = useState(false);
+  const [stepLoading, setStepLoading] = useState(false);
+  const [stepHistory, setStepHistory] = useState([]);
+  const [activeStepIdx, setActiveStepIdx] = useState(0);
+
   const startTime = useRef(Date.now());
+  const saveTimerRef = useRef(null);
+  const editorRef = useRef(null);
 
   // Clean starter code per language (NOT solving the problem)
   const getStarterComment = (lang) => {
@@ -60,15 +77,33 @@ const ProblemWorkspace = () => {
   useEffect(() => {
     const fetchProblem = async () => {
       try {
-        const res = await axios.get(`/problems/${id}`);
+        const [res, bmRes, draftRes] = await Promise.all([
+          axios.get(`/problems/${id}`),
+          axios.get('/problems/bookmarks').catch(() => ({ data: { data: [] } })),
+          axios.get(`/problems/${id}/draft`).catch(() => ({ data: { data: null } }))
+        ]);
         const p = res.data.data;
         setProblem(p);
+        const saved = (bmRes.data?.data || []).some((b) => b._id === id);
+        setIsBookmarked(saved);
 
-        // Start with clean starter comment (no pre-filled program)
-        setCode(getStarterComment('python'));
+        const draftPayload = draftRes.data?.data;
+        setSavedDrafts(draftPayload?.draftsByLang || {});
+        if (draftPayload?.latest) {
+          setLanguage(draftPayload.latest.language || 'python');
+          setCode(draftPayload.latest.code);
+        } else {
+          setLanguage('python');
+          setCode(getStarterComment('python'));
+        }
+
+        setSaveStatus('idle');
         setRemediation(null);
         setHintTier(0);
         setHintContent('');
+        setStepOpen(false);
+        setStepHistory([]);
+        setActiveStepIdx(0);
         startTime.current = Date.now();
       } catch (error) {
         console.error(error);
@@ -77,12 +112,47 @@ const ProblemWorkspace = () => {
       }
     };
     fetchProblem();
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
   }, [id]);
 
-  // Handle language switch
+  const handleToggleBookmark = async () => {
+    try {
+      const res = await axios.post(`/problems/${id}/bookmark`);
+      setIsBookmarked(Boolean(res.data?.bookmarked));
+    } catch (error) {
+      console.error('Error toggling bookmark:', error);
+    }
+  };
+
+  // Handle language switch (restores saved draft for that language if present)
   const handleLanguageChange = (newLang) => {
     setLanguage(newLang);
-    setCode(getStarterComment(newLang));
+    if (Object.prototype.hasOwnProperty.call(savedDrafts, newLang)) {
+      setCode(savedDrafts[newLang]);
+    } else {
+      setCode(getStarterComment(newLang));
+    }
+    setSaveStatus('idle');
+  };
+
+  // Save current code draft to user's MongoDB account
+  const handleSaveCode = async () => {
+    if (savingCode) return;
+    setSavingCode(true);
+    try {
+      await axios.put(`/problems/${id}/draft`, { code, language });
+      setSavedDrafts((prev) => ({ ...prev, [language]: code }));
+      setSaveStatus('saved');
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => setSaveStatus('idle'), 2500);
+    } catch (error) {
+      console.error('Error saving code draft:', error);
+      setSaveStatus('error');
+    } finally {
+      setSavingCode(false);
+    }
   };
 
   // Optional: User can choose to insert a starter function signature if they want
@@ -114,6 +184,49 @@ const ProblemWorkspace = () => {
 
   const handleClearCode = () => {
     setCode('');
+    setStepHistory([]);
+    setActiveStepIdx(0);
+    setStepOpen(false);
+  };
+
+  const handleNextStep = async () => {
+    if (stepLoading) return;
+    setStepOpen(true);
+    setStepLoading(true);
+    try {
+      const cursorLine = editorRef.current?.getPosition()?.lineNumber || code.split('\n').length;
+      const res = await axios.post('/hints/next-step', {
+        problem_id: id,
+        code,
+        language,
+        cursor_line: cursorLine,
+        previous_steps: stepHistory
+      });
+      const guidance = res.data?.data;
+      if (guidance) {
+        setStepHistory((prev) => {
+          const next = [...prev, guidance];
+          setActiveStepIdx(next.length - 1);
+          return next;
+        });
+      }
+    } catch (error) {
+      setStepHistory((prev) => {
+        const next = [
+          ...prev,
+          {
+            stage: 'Step Guidance',
+            observation: 'Unable to reach AI coach.',
+            next_step: 'Focus on the next logical variable, loop, or boundary condition for your current line.',
+            why: 'Breaking the solution into single-line milestones prevents getting stuck.'
+          }
+        ];
+        setActiveStepIdx(next.length - 1);
+        return next;
+      });
+    } finally {
+      setStepLoading(false);
+    }
   };
 
   const handleRunCode = async () => {
@@ -137,12 +250,8 @@ const ProblemWorkspace = () => {
 
       if (submission.success) {
         setOutput(
-          `✨ ALL TEST CASES PASSED!\n\n` +
+          `✅ ALL TEST CASES PASSED!\n\n` +
           `Language: ${language}\n` +
-          `Execution Time: ${submission.execution_time_ms || 12}ms\n` +
-          `Empirical Complexity: ${empirical_complexity || problem?.complexity_expected || 'O(n)'}\n` +
-          `Elo Rating Delta: +${submission.elo_delta || 16} points\n` +
-          `Code Quality Score: ${quality?.quality_score || 9.5}/10.0\n\n` +
           `${submission.result}`
         );
       } else {
@@ -187,12 +296,33 @@ const ProblemWorkspace = () => {
       {/* Left Pane - Problem Details, Scaffolded Remediation & Socratic Tutor */}
       <div style={{ width: '45%', padding: '1.75rem 2rem', overflowY: 'auto', borderRight: '1px solid var(--border)', backgroundColor: '#FAF7F2' }}>
         
-        <button 
-          onClick={() => navigate('/problems')} 
-          style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--brown-muted)', fontSize: '0.84rem', fontWeight: 600, marginBottom: '1.25rem' }}
-        >
-          <ArrowLeft size={16} /> Back to Challenges
-        </button>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+          <button 
+            onClick={() => navigate('/problems')} 
+            style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--brown-muted)', fontSize: '0.84rem', fontWeight: 600 }}
+          >
+            <ArrowLeft size={16} /> Back to Challenges
+          </button>
+
+          <button
+            onClick={handleToggleBookmark}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.35rem 0.85rem',
+              borderRadius: 'var(--radius-pill)',
+              border: '1px solid var(--border)',
+              backgroundColor: isBookmarked ? 'var(--teal-soft)' : '#FFFFFF',
+              color: isBookmarked ? 'var(--teal)' : 'var(--brown-muted)',
+              fontSize: '0.78rem',
+              fontWeight: 600
+            }}
+          >
+            <Bookmark size={14} fill={isBookmarked ? 'var(--teal)' : 'none'} />
+            <span>{isBookmarked ? 'Bookmarked' : 'Bookmark'}</span>
+          </button>
+        </div>
 
         {/* Phase 4: Dynamic Scaffolded Remediation Alert */}
         {remediation && (
@@ -409,8 +539,29 @@ const ProblemWorkspace = () => {
             )}
           </div>
 
-          {/* Quick Actions (Insert Stub, Clear, Run) */}
+          {/* Quick Actions (Save Code, Insert Stub, Clear, Run) */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <button
+              onClick={handleSaveCode}
+              disabled={savingCode}
+              title="Save code draft to your account"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+                fontSize: '0.78rem',
+                padding: '0.35rem 0.65rem',
+                borderRadius: 'var(--radius-pill)',
+                border: `1px solid ${saveStatus === 'saved' ? 'var(--teal-border)' : 'var(--border)'}`,
+                backgroundColor: saveStatus === 'saved' ? 'var(--teal-soft)' : '#FAF7F2',
+                color: saveStatus === 'saved' ? 'var(--teal)' : (saveStatus === 'error' ? '#DC2626' : 'var(--brown-dark)'),
+                cursor: 'pointer'
+              }}
+            >
+              {savingCode ? <Loader2 size={13} className="animate-spin" /> : (saveStatus === 'saved' ? <Check size={13} /> : <Save size={13} />)}
+              <span>{savingCode ? 'Saving...' : (saveStatus === 'saved' ? 'Saved' : (saveStatus === 'error' ? 'Failed' : 'Save Code'))}</span>
+            </button>
+
             <button
               onClick={handleInsertFunctionStub}
               title="Insert starter function signature"
@@ -449,6 +600,29 @@ const ProblemWorkspace = () => {
               <RotateCcw size={13} /> Clear
             </button>
 
+            <button
+              onClick={handleNextStep}
+              disabled={stepLoading}
+              title="Get immediate guidance for your very next line of code"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                padding: '0.35rem 0.78rem',
+                borderRadius: 'var(--radius-pill)',
+                border: '1px solid var(--teal-border)',
+                backgroundColor: stepOpen ? 'var(--teal)' : 'var(--teal-soft)',
+                color: stepOpen ? '#FFFFFF' : 'var(--teal)',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease'
+              }}
+            >
+              {stepLoading ? <Loader2 size={13} className="animate-spin" /> : <Compass size={13} />}
+              <span>{stepLoading ? 'Analyzing...' : 'Next Step'}</span>
+            </button>
+
             <button 
               className="btn-teal"
               onClick={handleRunCode}
@@ -462,13 +636,19 @@ const ProblemWorkspace = () => {
         </div>
 
         {/* Monaco Editor */}
-        <div style={{ flex: 1, overflow: 'hidden' }}>
+        <div style={{ flex: 1, overflow: 'hidden', minHeight: '180px' }}>
           <Editor
             height="100%"
             language={language === 'cpp' ? 'cpp' : (language === 'java' ? 'java' : (language === 'javascript' ? 'javascript' : 'python'))}
             theme="vs-light"
             value={code}
-            onChange={(value) => setCode(value || '')}
+            onMount={(editor) => {
+              editorRef.current = editor;
+            }}
+            onChange={(value) => {
+              setCode(value || '');
+              if (saveStatus !== 'idle') setSaveStatus('idle');
+            }}
             options={{
               minimap: { enabled: false },
               fontSize: 14,
@@ -481,8 +661,129 @@ const ProblemWorkspace = () => {
           />
         </div>
 
+        {/* Adaptive Next-Step Micro-Coach Drawer */}
+        {stepOpen && (
+          <div
+            className="fade-in"
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderTop: '1px solid var(--teal-border)',
+              padding: '0.75rem 1.25rem',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.45rem',
+              boxShadow: '0 -4px 16px rgba(23, 140, 142, 0.08)'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.3rem',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  color: 'var(--teal)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em'
+                }}>
+                  <Compass size={14} /> Next-Step Coach
+                </span>
+                {stepHistory[activeStepIdx]?.stage && (
+                  <span className="tag-pill tag-teal" style={{ fontSize: '0.68rem', padding: '0.15rem 0.55rem' }}>
+                    {stepHistory[activeStepIdx].stage}
+                  </span>
+                )}
+                {stepHistory.length > 0 && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', marginLeft: '0.2rem' }}>
+                    {stepHistory.map((_, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => setActiveStepIdx(idx)}
+                        style={{
+                          width: '20px',
+                          height: '20px',
+                          borderRadius: '50%',
+                          fontSize: '0.68rem',
+                          fontWeight: 700,
+                          backgroundColor: activeStepIdx === idx ? 'var(--teal)' : '#FAF7F2',
+                          color: activeStepIdx === idx ? '#FFFFFF' : 'var(--brown-muted)',
+                          border: '1px solid var(--border)'
+                        }}
+                        title={`Step ${idx + 1}`}
+                      >
+                        {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <button
+                  onClick={handleNextStep}
+                  disabled={stepLoading}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.25rem',
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    padding: '0.22rem 0.65rem',
+                    borderRadius: 'var(--radius-pill)',
+                    backgroundColor: 'var(--teal-soft)',
+                    color: 'var(--teal)',
+                    border: '1px solid var(--teal-border)'
+                  }}
+                >
+                  {stepLoading ? 'Thinking...' : 'Another Step'} <ArrowRight size={12} />
+                </button>
+                <button
+                  onClick={() => setStepOpen(false)}
+                  title="Close Next-Step Coach"
+                  style={{ color: 'var(--brown-muted)', display: 'flex', alignItems: 'center' }}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+
+            {stepLoading && stepHistory.length === 0 ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', color: 'var(--teal)', padding: '0.25rem 0' }}>
+                <Loader2 size={14} className="animate-spin" /> Reading your code and determining the immediate next line...
+              </div>
+            ) : (
+              stepHistory[activeStepIdx] && (
+                <div style={{
+                  backgroundColor: '#FAF7F2',
+                  borderLeft: '3px solid var(--teal)',
+                  borderRadius: '6px',
+                  padding: '0.55rem 0.85rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.22rem'
+                }}>
+                  {stepHistory[activeStepIdx].observation && (
+                    <div style={{ fontSize: '0.74rem', color: 'var(--brown-muted)' }}>
+                      {stepHistory[activeStepIdx].observation}
+                    </div>
+                  )}
+                  <div style={{ fontSize: '0.83rem', fontWeight: 600, color: 'var(--brown-dark)', lineHeight: 1.45 }}>
+                    {stepHistory[activeStepIdx].next_step}
+                  </div>
+                  {stepHistory[activeStepIdx].why && (
+                    <div style={{ fontSize: '0.73rem', color: 'var(--teal)', fontWeight: 500 }}>
+                      Why: {stepHistory[activeStepIdx].why}
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+          </div>
+        )}
+
         {/* Execution Output Console */}
-        <div style={{ height: '36%', backgroundColor: '#FAF7F2', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ height: stepOpen ? '27%' : '36%', backgroundColor: '#FAF7F2', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', transition: 'height 0.2s ease' }}>
           <div style={{
             padding: '0.5rem 1.25rem',
             borderBottom: '1px solid var(--border)',

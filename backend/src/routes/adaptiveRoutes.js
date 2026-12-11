@@ -3,7 +3,8 @@ const {
   getDashboardStats,
   getRecommendation,
   getSkillState,
-  getLearningPath
+  getLearningPath,
+  getAchievements
 } = require('../controllers/adaptiveController');
 const { protect } = require('../middlewares/authMiddleware');
 
@@ -13,5 +14,6 @@ router.get('/dashboard', protect, getDashboardStats);
 router.get('/recommendation', protect, getRecommendation);
 router.get('/skill-state', protect, getSkillState);
 router.get('/learning-path', protect, getLearningPath);
+router.get('/achievements', protect, getAchievements);
 
 module.exports = router;

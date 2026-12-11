@@ -14,7 +14,6 @@ import {
   Sun, 
   ChevronDown, 
   Search, 
-  Bell, 
   LogOut,
   X,
   Send,
@@ -162,7 +161,6 @@ const Header = ({ onOpenAiTutor, searchQuery, setSearchQuery }) => {
   const { user, logout } = useContext(AuthContext);
   const location = useLocation();
   const [showUserMenu, setShowUserMenu] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   if (!user) return null;
 
@@ -199,48 +197,6 @@ const Header = ({ onOpenAiTutor, searchQuery, setSearchQuery }) => {
           <Sparkles size={15} color="var(--teal)" />
           <span>AI Assistant Active</span>
         </button>
-
-        {/* Notification Bell */}
-        <div style={{ position: 'relative' }}>
-          <button 
-            className="notification-btn" 
-            onClick={() => setNotificationsOpen(!notificationsOpen)}
-            title="Notifications"
-          >
-            <Bell size={18} />
-            <div className="notification-badge">3</div>
-          </button>
-
-          {notificationsOpen && (
-            <div style={{
-              position: 'absolute',
-              right: 0,
-              top: '48px',
-              width: '280px',
-              backgroundColor: '#FFFFFF',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius-md)',
-              padding: '1rem',
-              boxShadow: 'var(--shadow-dropdown)',
-              zIndex: 100
-            }}>
-              <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--brown-dark)', marginBottom: '0.75rem' }}>
-                Notifications
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', fontSize: '0.78rem' }}>
-                <div style={{ padding: '0.4rem 0.5rem', background: 'var(--teal-soft)', borderRadius: '6px', color: 'var(--teal)' }}>
-                  🎯 7-day streak milestone reached! Keep it going!
-                </div>
-                <div style={{ padding: '0.4rem 0.5rem', background: '#FAF7F2', borderRadius: '6px', color: 'var(--brown-body)' }}>
-                  ✨ New adaptive recommendation available for Two Sum.
-                </div>
-                <div style={{ padding: '0.4rem 0.5rem', background: '#FAF7F2', borderRadius: '6px', color: 'var(--brown-body)' }}>
-                  🏆 You completed Programming Basics module (100%).
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
 
         {/* User Avatar & Profile */}
         <div style={{ position: 'relative' }}>
@@ -463,16 +419,33 @@ const AiTutorDrawer = ({ isOpen, onClose }) => {
 };
 
 // Achievements Modal
-const AchievementsModal = ({ isOpen, onClose }) => {
-  if (!isOpen) return null;
+const DEFAULT_ACHIEVEMENTS = [
+  { title: '7-Day Streak Hero', desc: 'Maintained a coding practice streak for 7 consecutive days.', icon: '🔥', unlocked: false },
+  { title: 'First Code Execution', desc: 'Ran Python solution through the embedded compiler.', icon: '⚡', unlocked: false },
+  { title: 'Basics Master', desc: 'Completed 100% of Programming Basics challenges.', icon: '🎓', unlocked: false },
+  { title: 'Hash Map Specialist', desc: 'Solved 5 problems utilizing key-value lookup strategies.', icon: '🗝️', unlocked: false },
+  { title: 'Algorithm Prodigy', desc: 'Solve 25 challenges with 90%+ first-try accuracy.', icon: '🏆', unlocked: false }
+];
 
-  const achievements = [
-    { title: '7-Day Streak Hero', desc: 'Maintained a coding practice streak for 7 consecutive days.', icon: '🔥', unlocked: true },
-    { title: 'First Code Execution', desc: 'Ran Python solution through the embedded compiler.', icon: '⚡', unlocked: true },
-    { title: 'Basics Master', desc: 'Completed 100% of Programming Basics challenges.', icon: '🎓', unlocked: true },
-    { title: 'Hash Map Specialist', desc: 'Solved 5 problems utilizing key-value lookup strategies.', icon: '🗝️', unlocked: false },
-    { title: 'Algorithm Prodigy', desc: 'Solve 25 challenges with 90%+ first-try accuracy.', icon: '🏆', unlocked: false }
-  ];
+const AchievementsModal = ({ isOpen, onClose }) => {
+  const [achievements, setAchievements] = useState(DEFAULT_ACHIEVEMENTS);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    axios.get('/adaptive/achievements')
+      .then((res) => {
+        if (active && Array.isArray(res.data?.data)) {
+          setAchievements(res.data.data);
+        }
+      })
+      .catch(() => {
+        if (active) setAchievements(DEFAULT_ACHIEVEMENTS);
+      });
+    return () => { active = false; };
+  }, [isOpen]);
+
+  if (!isOpen) return null;
 
   return (
     <div style={{
@@ -526,8 +499,39 @@ const AchievementsModal = ({ isOpen, onClose }) => {
 
 // Bookmarks Modal
 const BookmarksModal = ({ isOpen, onClose }) => {
-  if (!isOpen) return null;
+  const [bookmarks, setBookmarks] = useState([]);
+  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    setLoading(true);
+    axios.get('/problems/bookmarks')
+      .then((res) => {
+        if (active && Array.isArray(res.data?.data)) {
+          setBookmarks(res.data.data);
+        }
+      })
+      .catch(() => {
+        if (active) setBookmarks([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [isOpen]);
+
+  const handleRemoveBookmark = async (problemId) => {
+    try {
+      await axios.post(`/problems/${problemId}/bookmark`);
+      setBookmarks((prev) => prev.filter((b) => b._id !== problemId));
+    } catch (error) {
+      console.error('Error removing bookmark:', error);
+    }
+  };
+
+  if (!isOpen) return null;
 
   return (
     <div style={{
@@ -540,7 +544,7 @@ const BookmarksModal = ({ isOpen, onClose }) => {
       zIndex: 1000,
       backdropFilter: 'blur(3px)'
     }}>
-      <div className="card fade-in" style={{ width: '460px', maxWidth: '90%' }}>
+      <div className="card fade-in" style={{ width: '480px', maxWidth: '90%', maxHeight: '85vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Bookmark size={22} color="var(--teal)" />
@@ -550,24 +554,72 @@ const BookmarksModal = ({ isOpen, onClose }) => {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          <div style={{ padding: '0.85rem 1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--brown-dark)' }}>Two Sum</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--brown-muted)' }}>Arrays • Hash Map • Easy</div>
+          {loading ? (
+            <div style={{ padding: '1.5rem 0', textAlign: 'center', color: 'var(--brown-muted)', fontSize: '0.85rem' }}>
+              Loading saved challenges...
             </div>
-            <button className="btn-continue" style={{ padding: '0.4rem 1rem', fontSize: '0.8rem' }} onClick={() => { onClose(); navigate('/problems'); }}>
-              Practice
-            </button>
-          </div>
-          <div style={{ padding: '0.85rem 1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--brown-dark)' }}>Binary Search</div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--brown-muted)' }}>Arrays • Binary Search • Medium</div>
+          ) : bookmarks.length === 0 ? (
+            <div style={{ padding: '1.75rem 1rem', textAlign: 'center', borderRadius: 'var(--radius-md)', border: '1px dashed var(--border)', backgroundColor: '#FAF7F2' }}>
+              <Bookmark size={26} color="var(--brown-muted)" style={{ marginBottom: '0.5rem', opacity: 0.6 }} />
+              <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--brown-dark)', marginBottom: '0.25rem' }}>
+                No saved challenges yet
+              </div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--brown-muted)', marginBottom: '1rem' }}>
+                Click the bookmark icon on any challenge to save it here for quick access.
+              </div>
+              <button
+                className="btn-continue"
+                style={{ padding: '0.45rem 1.1rem', fontSize: '0.8rem' }}
+                onClick={() => { onClose(); navigate('/problems'); }}
+              >
+                Browse Challenges
+              </button>
             </div>
-            <button className="btn-continue" style={{ padding: '0.4rem 1rem', fontSize: '0.8rem' }} onClick={() => { onClose(); navigate('/problems'); }}>
-              Practice
-            </button>
-          </div>
+          ) : (
+            bookmarks.map((p) => {
+              const tagsText = (p.concept_tags || [])
+                .map((t) => t.replace(/\b\w/g, (c) => c.toUpperCase()))
+                .join(' • ');
+              const diffText = p.difficulty
+                ? p.difficulty.charAt(0).toUpperCase() + p.difficulty.slice(1)
+                : '';
+              return (
+                <div key={p._id} style={{ padding: '0.85rem 1rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--brown-dark)' }}>{p.title}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--brown-muted)' }}>
+                      {tagsText}{tagsText && diffText ? ' • ' : ''}{diffText}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <button
+                      onClick={() => handleRemoveBookmark(p._id)}
+                      title="Remove bookmark"
+                      style={{
+                        padding: '0.4rem',
+                        borderRadius: 'var(--radius-md)',
+                        border: '1px solid var(--border)',
+                        color: 'var(--teal)',
+                        backgroundColor: '#FAF7F2',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}
+                    >
+                      <Bookmark size={15} fill="var(--teal)" />
+                    </button>
+                    <button
+                      className="btn-continue"
+                      style={{ padding: '0.4rem 1rem', fontSize: '0.8rem' }}
+                      onClick={() => { onClose(); navigate(`/problems/${p._id}`); }}
+                    >
+                      Practice
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
         </div>
       </div>
     </div>

@@ -26,6 +26,11 @@ const userSchema = new mongoose.Schema({
     enum: ['beginner', 'intermediate', 'advanced'],
     default: 'beginner'
   },
+  role: {
+    type: String,
+    enum: ['student', 'instructor', 'admin'],
+    default: 'student'
+  },
   // ── Kept for backward compatibility (adaptiveController still reads this) ─
   weak_topics: {
     type: [String],
@@ -54,6 +59,10 @@ const userSchema = new mongoose.Schema({
   // Phase 6 (Analytics) replaces the hardcoded "7 Day Streak" with this.
   streak_dates: {
     type: [Date],
+    default: []
+  },
+  bookmarks: {
+    type: [{ type: mongoose.Schema.ObjectId, ref: 'Problem' }],
     default: []
   },
   createdAt: {

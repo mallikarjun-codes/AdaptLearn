@@ -13,7 +13,6 @@ import {
   Zap, 
   TrendingUp, 
   BrainCircuit, 
-  AlertCircle, 
   ArrowRight,
   Flame,
   Award,
@@ -238,48 +237,6 @@ const Dashboard = () => {
                 <Tooltip />
               </RadarChart>
             </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Weak Topics Card */}
-        <div className="card" style={{ gridColumn: 'span 6' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-            <AlertCircle size={18} color="var(--orange-streak)" />
-            <h3 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--brown-dark)', margin: 0 }}>Targeted Remediation Focus Areas</h3>
-          </div>
-          <p style={{ fontSize: '0.82rem', color: 'var(--brown-muted)', marginBottom: '1rem' }}>
-            Topics where Bayesian probability of mastery is currently below 65%:
-          </p>
-          
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-            {stats?.weak_topics && stats.weak_topics.length > 0 ? (
-              stats.weak_topics.map(t => (
-                <span key={t} className="tag-pill tag-beige" style={{ fontSize: '0.8rem', padding: '0.35rem 0.8rem' }}>
-                  🎯 {t}
-                </span>
-              ))
-            ) : (
-              <span style={{ fontSize: '0.82rem', color: 'var(--teal)', fontWeight: 600 }}>
-                ✨ No weak topics detected! High competency across all attempted areas.
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Learning Path Quick CTA */}
-        <div className="card" style={{ gridColumn: 'span 6', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', background: 'linear-gradient(135deg, var(--teal-soft) 0%, #FFFFFF 100%)' }}>
-          <div>
-            <span className="badge-new" style={{ marginBottom: '0.5rem', display: 'inline-block' }}>CURRICULUM</span>
-            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--brown-dark)', margin: 0 }}>Dynamic Prerequisite Learning Path</h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--brown-muted)', marginTop: '0.35rem' }}>
-              Progress through DAG-governed modules. Higher tier modules unlock automatically once foundational competencies are proven.
-            </p>
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
-            <button className="btn-teal" onClick={() => navigate('/learning-path')}>
-              Explore Learning Path <ArrowRight size={16} />
-            </button>
           </div>
         </div>
 

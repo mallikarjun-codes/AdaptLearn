@@ -1,21 +1,27 @@
 import React, { useState, useContext } from 'react';
 import { AuthContext } from '../store/AuthContext';
 import { Link } from 'react-router-dom';
-import { LogIn } from 'lucide-react';
+import { LogIn, Eye, EyeOff, Loader2 } from 'lucide-react';
 import AdaptLearnLogo from '../components/AdaptLearnLogo';
 
 const Login = () => {
   const { login } = useContext(AuthContext);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
+    setSubmitting(true);
     try {
-      await login(email, password);
+      await login(email.trim(), password);
     } catch (err) {
       setError(err.response?.data?.error || 'Invalid credentials');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -62,22 +68,39 @@ const Login = () => {
           </div>
 
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <label style={{ color: 'var(--brown-dark)', fontWeight: 600, fontSize: '0.84rem' }}>Password</label>
-              <a href="#" style={{ fontSize: '0.75rem', color: 'var(--teal)' }}>Forgot?</a>
+            <label style={{ color: 'var(--brown-dark)', fontWeight: 600, fontSize: '0.84rem' }}>Password</label>
+            <div style={{ position: 'relative' }}>
+              <input 
+                type={showPassword ? 'text' : 'password'}
+                className="input-control" 
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                style={{ paddingRight: '2.75rem' }}
+                required 
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                style={{
+                  position: 'absolute',
+                  right: '0.75rem',
+                  top: '50%',
+                  transform: 'translateY(-62%)',
+                  color: 'var(--brown-muted)',
+                  display: 'flex',
+                  alignItems: 'center'
+                }}
+              >
+                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
             </div>
-            <input 
-              type="password" 
-              className="input-control" 
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required 
-            />
           </div>
 
-          <button type="submit" className="btn-teal" style={{ width: '100%', padding: '0.75rem', marginTop: '0.5rem', fontSize: '0.92rem' }}>
-            <LogIn size={18} /> Sign In
+          <button type="submit" disabled={submitting} className="btn-teal" style={{ width: '100%', padding: '0.75rem', marginTop: '0.5rem', fontSize: '0.92rem' }}>
+            {submitting ? <Loader2 size={18} className="animate-spin" /> : <LogIn size={18} />}
+            <span>{submitting ? 'Signing In...' : 'Sign In'}</span>
           </button>
         </form>
 

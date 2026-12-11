@@ -31,24 +31,36 @@ exports.submitCode = async (req, res) => {
       return res.status(404).json({ success: false, error: 'Problem not found' });
     }
 
-    // ── Phase 1: Sandbox Execution ──────────────────────────────
-    const results = await executeCode(code, problem.test_cases, language);
-    const allTestsPassed = results.every((r) => r.passed);
+    // ── Phase 1: Sandbox Execution (Public + Hidden Suite) ─────
+    const publicResults = await executeCode(code, problem.test_cases, language);
+    let allTestsPassed = publicResults.every((r) => r.passed);
+    let outputResult = '';
 
-    let outputResult;
-    if (allTestsPassed) {
-      outputResult = 'All test cases passed!';
-    } else {
-      const failed = results.find((r) => !r.passed);
+    if (!allTestsPassed) {
+      const failed = publicResults.find((r) => !r.passed);
       if (failed?.stderr) {
         outputResult = failed.stderr;
       } else {
-        outputResult = `Test Failed.\nExpected: ${failed?.expected}\nOutput:   ${failed?.stdout}`;
+        outputResult = `Public Test Failed.\nExpected: ${failed?.expected}\nOutput:   ${failed?.stdout}`;
+      }
+    } else {
+      // ── Server-Side Hidden Test Case Validation ────────────────
+      if (problem.hidden_test_cases && problem.hidden_test_cases.length > 0) {
+        const hiddenResults = await executeCode(code, problem.hidden_test_cases, language);
+        const hiddenPassed = hiddenResults.every((r) => r.passed);
+        if (!hiddenPassed) {
+          allTestsPassed = false;
+          outputResult = 'Passed public test cases, but failed on hidden edge-case validation test suite.';
+        } else {
+          outputResult = 'All public and hidden test cases passed successfully!';
+        }
+      } else {
+        outputResult = 'All test cases passed!';
       }
     }
 
-    const execution_time_ms = results.reduce((max, r) => Math.max(max, r.time_ms || 0), 0);
-    const memory_used_kb = results.reduce((max, r) => Math.max(max, r.memory_kb || 0), 0);
+    const execution_time_ms = publicResults.reduce((max, r) => Math.max(max, r.time_ms || 0), 0);
+    const memory_used_kb = publicResults.reduce((max, r) => Math.max(max, r.memory_kb || 0), 0);
 
     // ── Phase 3: Empirical Complexity & Static Quality ──────────
     let empirical_complexity = problem.complexity_expected || 'O(n)';

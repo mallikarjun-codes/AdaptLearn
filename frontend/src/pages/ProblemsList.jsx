@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
-import { Code2, ArrowRight, Search, CheckCircle2, Sparkles, Filter } from 'lucide-react';
+import { Code2, ArrowRight, Search, CheckCircle2, Sparkles, Filter, Bookmark } from 'lucide-react';
 
 const ProblemsList = ({ searchQuery = '' }) => {
   const navigate = useNavigate();
   const [problems, setProblems] = useState([]);
+  const [bookmarkedIds, setBookmarkedIds] = useState(new Set());
+  const [solvedIds, setSolvedIds] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [selectedDifficulty, setSelectedDifficulty] = useState('all');
   const [localSearch, setLocalSearch] = useState('');
@@ -13,8 +15,20 @@ const ProblemsList = ({ searchQuery = '' }) => {
   useEffect(() => {
     const fetchProblems = async () => {
       try {
-        const res = await axios.get('/problems');
-        setProblems(res.data.data);
+        const [probRes, bmRes, subRes] = await Promise.all([
+          axios.get('/problems'),
+          axios.get('/problems/bookmarks').catch(() => ({ data: { data: [] } })),
+          axios.get('/submissions/me').catch(() => ({ data: { data: [] } }))
+        ]);
+        setProblems(probRes.data.data);
+        const ids = (bmRes.data?.data || []).map((b) => b._id);
+        setBookmarkedIds(new Set(ids));
+        const solved = new Set(
+          (subRes.data?.data || [])
+            .filter((s) => s.success && s.problem_id)
+            .map((s) => (typeof s.problem_id === 'string' ? s.problem_id : s.problem_id._id))
+        );
+        setSolvedIds(solved);
       } catch (error) {
         console.error(error);
       } finally {
@@ -23,6 +37,22 @@ const ProblemsList = ({ searchQuery = '' }) => {
     };
     fetchProblems();
   }, []);
+
+  const handleToggleBookmark = async (e, problemId) => {
+    e.stopPropagation();
+    try {
+      const res = await axios.post(`/problems/${problemId}/bookmark`);
+      const isNowBookmarked = res.data.bookmarked;
+      setBookmarkedIds((prev) => {
+        const next = new Set(prev);
+        if (isNowBookmarked) next.add(problemId);
+        else next.delete(problemId);
+        return next;
+      });
+    } catch (error) {
+      console.error('Error toggling bookmark:', error);
+    }
+  };
 
   const activeSearch = searchQuery || localSearch;
 
@@ -79,6 +109,7 @@ const ProblemsList = ({ searchQuery = '' }) => {
         {filteredProblems.map((problem) => {
           const isEasy = problem.difficulty === 'easy';
           const isMedium = problem.difficulty === 'medium';
+          const isSolved = solvedIds.has(problem._id);
           
           return (
             <div 
@@ -98,15 +129,15 @@ const ProblemsList = ({ searchQuery = '' }) => {
                   width: '42px',
                   height: '42px',
                   borderRadius: '50%',
-                  backgroundColor: isEasy ? 'var(--teal-soft)' : (isMedium ? 'var(--beige-soft)' : '#FEE2E2'),
-                  color: isEasy ? 'var(--teal)' : (isMedium ? 'var(--beige-text)' : '#DC2626'),
+                  backgroundColor: isSolved ? '#DCFCE7' : (isEasy ? 'var(--teal-soft)' : (isMedium ? 'var(--beige-soft)' : '#FEE2E2')),
+                  color: isSolved ? '#15803D' : (isEasy ? 'var(--teal)' : (isMedium ? 'var(--beige-text)' : '#DC2626')),
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   fontSize: '1rem',
                   flexShrink: 0
                 }}>
-                  <Code2 size={20} />
+                  {isSolved ? <CheckCircle2 size={20} /> : <Code2 size={20} />}
                 </div>
 
                 <div>
@@ -123,7 +154,26 @@ const ProblemsList = ({ searchQuery = '' }) => {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                {isSolved && (
+                  <span
+                    className="tag-pill"
+                    style={{
+                      backgroundColor: '#DCFCE7',
+                      color: '#15803D',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.25rem',
+                      textTransform: 'uppercase',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      padding: '0.3rem 0.75rem'
+                    }}
+                  >
+                    <CheckCircle2 size={12} /> Solved
+                  </span>
+                )}
+
                 <span 
                   className="tag-pill"
                   style={{
@@ -137,6 +187,23 @@ const ProblemsList = ({ searchQuery = '' }) => {
                 >
                   {problem.difficulty}
                 </span>
+
+                <button
+                  onClick={(e) => handleToggleBookmark(e, problem._id)}
+                  title={bookmarkedIds.has(problem._id) ? 'Remove bookmark' : 'Save challenge'}
+                  style={{
+                    padding: '0.45rem',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border)',
+                    backgroundColor: bookmarkedIds.has(problem._id) ? 'var(--teal-soft)' : '#FAF7F2',
+                    color: bookmarkedIds.has(problem._id) ? 'var(--teal)' : 'var(--brown-muted)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}
+                >
+                  <Bookmark size={16} fill={bookmarkedIds.has(problem._id) ? 'var(--teal)' : 'none'} />
+                </button>
 
                 <button 
                   className="btn-continue" 
